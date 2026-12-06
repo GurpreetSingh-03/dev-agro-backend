@@ -2,11 +2,11 @@
   "name": "khaad-wala-backend",
   "version": "2.0.0",
   "description": "Production-ready scalable Express.js backend with MySQL",
-  "main": "src/server.js",
+  "main": "server.js",
   "private": true,
   "scripts": {
-    "dev": "node --watch src/server.js",
-    "start": "node src/server.js"
+    "dev": "node --watch server.js",
+    "start": "node server.js"
   },
   "dependencies": {
     "bcryptjs": "^2.4.3",

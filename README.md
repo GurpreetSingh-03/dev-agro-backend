@@ -1,114 +1,64 @@
-# Khaad-Wala Express.js Backend Architecture
+# Khaad-Wala / Dev Agro Express.js Backend
 
-A production-ready, modular Node.js and Express.js backend setup designed with clean layered architecture (MVC / Separation of Concerns).
+A production-ready, modular Node.js, Express.js, and MySQL backend with layered MVC architecture.
 
-## 🚀 Features
+## Directory Structure
 
-- **Modular Architecture**: Separate layers for controllers, routes, models, validators, middlewares, helpers, constants, and config.
-- **Often Used Database Queries**: Pre-configured Mongoose static methods and query builders for:
-  - Dynamic multi-field text search (`buildSearchQuery`)
-  - Paginated queries (`paginateQuery`, `getPagination`)
-  - Soft delete (`softDeleteById`)
-  - Low stock inventory alerts (`findLowStock`)
-  - Category filtering (`findByCategory`)
-  - Atomic stock quantity updates (`updateStock`)
-- **Centralized Error Handling**: Custom `ApiError` class with global error middleware for database errors, JWT errors, and operational exceptions.
-- **Standardized API Responses**: `ApiResponse` formatter for uniform JSON success and error formats.
-- **Request Validation**: Schema validation using `Joi` middleware.
-- **Authentication & Security**: JWT authentication, RBAC authorization middleware, `bcryptjs` password hashing, `helmet`, and `cors`.
-- **Environment Management**: `.env` setup with validated central configuration loader.
-
----
-
-## 📁 Directory Structure
-
-```
+```text
 Khaad-wala/
-├── .env                  # Environment variables
-├── .env.example          # Environment template
-├── package.json          # Node dependencies and scripts
-└── src/
-    ├── app.js            # Express app configuration
-    ├── server.js         # HTTP server entry point
-    ├── config/           # App config and database connection
-    ├── constants/        # HTTP status, messages, app enums
-    ├── controllers/      # Route controllers (Auth, Users, Products, Health)
-    ├── helpers/          # ApiError, ApiResponse, asyncHandler, jwtHelper, queryHelper, logger
-    ├── middlewares/      # Auth/RBAC, Error, 404 Not Found, Validation
-    ├── models/           # Mongoose Schemas & Static Query Helpers (User, Product)
-    ├── routes/           # Express router endpoints
-    └── validators/       # Joi request validation schemas
+├── app.js               # Express app setup (helmet, cors, parsers, /api/v1, error handlers)
+├── server.js            # HTTP server entry point & graceful shutdown
+├── package.json         # Dependencies and scripts
+├── .env.example         # Environment variable template
+├── config/              # App config and MySQL pool + auto table/seed initialization
+├── constants/           # HTTP status codes, messages, app constants
+├── controllers/         # Request handlers for all API modules
+├── docs/                # Frontend API integration guides (*.md)
+├── helpers/             # ApiError, ApiResponse, asyncHandler, jwtHelper, paginationHelper, logger
+├── middlewares/         # Auth/RBAC, Joi validation, Multer upload, DB init, 404 & error handlers
+├── models/              # MySQL query models & transactions
+├── routes/              # Express v1 routers mounted at /api/v1
+└── validators/          # Joi request validation schemas
 ```
 
----
+## Getting Started
 
-## ⚙️ Getting Started
+1. **Install dependencies:**
+   ```bash
+   npm install
+   ```
 
-### 1. Install Dependencies
+2. **Configure environment:**
+   Copy `.env.example` to `.env` and update your MySQL and JWT settings:
+   ```env
+   NODE_ENV=development
+   PORT=5000
 
-```bash
-npm install
-```
+   DB_HOST=localhost
+   DB_PORT=3306
+   DB_USER=root
+   DB_PASSWORD=
+   DB_NAME=dev_agro
 
-### 2. Environment Setup
+   JWT_SECRET=your_jwt_secret_here
+   JWT_EXPIRES_IN=2d
+   CORS_ORIGIN=*
+   ```
 
-Create `.env` file from template:
+3. **Run server:**
+   ```bash
+   npm run dev    # Development (auto-reload with node --watch)
+   npm start      # Production
+   ```
 
-```bash
-cp .env.example .env
-```
+## API Modules (`/api/v1`)
 
-Default configuration:
-```env
-NODE_ENV=development
-PORT=5000
-MONGODB_URI=mongodb://127.0.0.1:27017/khaad_wala_db
-JWT_SECRET=super_secret_jwt_key_khaad_wala_2026_change_in_production
-JWT_EXPIRES_IN=7d
-CORS_ORIGIN=*
-```
+* **Health:** `GET /api/v1/health`
+* **Auth:** `POST /api/v1/auth/login`, `GET /api/v1/auth/me`
+* **Users & Permissions:** `/api/v1/users`, `/api/v1/permissions`
+* **Products, Segments & Units:** `/api/v1/products`, `/api/v1/product-segments`, `/api/v1/units`
+* **Customers & Suppliers:** `/api/v1/customers`, `/api/v1/suppliers`, `/api/v1/supplier-products`
+* **Purchases & Inventory:** `/api/v1/purchases`, `/api/v1/inventory`
+* **Customer Orders, Payments & Ledger:** `/api/v1/customer-orders`, `/api/v1/customer-payments`, `/api/v1/customers/:id/ledger`
 
-### 3. Run Development Server
-
-```bash
-npm run dev
-```
-
-### 4. Run Production Server
-
-```bash
-npm start
-```
-
-### 5. Run Architecture Verification Test
-
-```bash
-npm test
-```
-
----
-
-## 🔌 API Endpoints Summary
-
-### Health Check
-- `GET /api/v1/health` - Server & Database health status
-
-### Authentication
-- `POST /api/v1/auth/register` - Register new user
-- `POST /api/v1/auth/login` - Login user & receive JWT token
-- `GET /api/v1/auth/me` - Get current authenticated user profile
-
-### User Management
-- `GET /api/v1/users` - Get paginated users list (Admin/Manager)
-- `GET /api/v1/users/:id` - Get user details by ID
-- `PUT /api/v1/users/:id` - Update user details
-- `DELETE /api/v1/users/:id` - Soft delete user (Admin)
-
-### Products & Inventory Management
-- `GET /api/v1/products?page=1&limit=10&search=fertilizer&category=FERTILIZER` - Search & paginate products
-- `GET /api/v1/products/low-stock` - Get products with low stock alert
-- `GET /api/v1/products/:id` - Get product details
-- `POST /api/v1/products` - Create product
-- `PUT /api/v1/products/:id` - Update product details
-- `PATCH /api/v1/products/:id/stock` - Increment/decrement stock quantity
-- `DELETE /api/v1/products/:id` - Soft delete product
+Detailed endpoint documentation is available in the `docs/` folder.
