@@ -98,10 +98,64 @@ const customerPaymentQuerySchema = {
   }),
 };
 
+const customerPaymentsHistoryQuerySchema = {
+  query: Joi.object({
+    page: Joi.number().integer().min(1),
+    limit: Joi.number().integer().min(1).max(100),
+    order_id: Joi.number().integer().positive().allow('', null),
+    payment_mode: Joi.string().valid(...PAYMENT_MODES).allow(''),
+    search: Joi.string().trim().allow(''),
+    start_date: Joi.date().optional().allow('', null),
+    end_date: Joi.date().optional().allow('', null),
+  }),
+};
+
+const customerOrdersListQuerySchema = {
+  query: Joi.object({
+    page: Joi.number().integer().min(1),
+    limit: Joi.number().integer().min(1).max(100),
+    search: Joi.string().trim().allow(''),
+    status: Joi.string().valid('PENDING', 'DELIVERED', 'CANCELLED').allow(''),
+    payment_status: Joi.string().valid('UNPAID', 'PARTIAL', 'PAID').allow(''),
+    only_due: Joi.boolean().optional(),
+    include_items: Joi.boolean().optional(),
+    start_date: Joi.date().optional().allow('', null),
+    end_date: Joi.date().optional().allow('', null),
+  }),
+};
+
+const settleCustomerSchema = {
+  body: Joi.object({
+    amount: Joi.number().min(0).optional(),
+    discount_amount: Joi.number().min(0).default(0),
+    settle_all: Joi.boolean().default(false),
+    order_ids: Joi.array().items(Joi.number().integer().positive()).min(1).optional(),
+    payment_mode: Joi.string().valid(...PAYMENT_MODES).default('CASH'),
+    payment_date: Joi.date().optional().allow('', null),
+    reference_number: Joi.string().trim().max(100).allow('', null).optional(),
+    notes: Joi.string().trim().allow('', null).optional(),
+  }),
+};
+
+const customersDueQuerySchema = {
+  query: Joi.object({
+    page: Joi.number().integer().min(1),
+    limit: Joi.number().integer().min(1).max(100),
+    search: Joi.string().trim().allow(''),
+    status: Joi.string().valid('ACTIVE', 'INACTIVE').allow(''),
+    min_due: Joi.number().min(0).optional(),
+    sort_by: Joi.string().valid('highest_due', 'oldest_due', 'recent_order', 'name').default('highest_due'),
+  }),
+};
+
 module.exports = {
   createCustomerOrderSchema,
   customerOrderQuerySchema,
   createCustomerPaymentSchema,
   customerPaymentQuerySchema,
+  customerPaymentsHistoryQuerySchema,
+  customerOrdersListQuerySchema,
+  settleCustomerSchema,
+  customersDueQuerySchema,
 };
 

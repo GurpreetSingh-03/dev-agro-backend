@@ -282,6 +282,63 @@ Use this when a customer pays full or partial money toward previous dues **witho
 
 ---
 
+## 7B. Customer Payment Shift / Installment History
+
+**`GET /customers/:id/payments`** · Permission: `manage_customer_orders` → `view`
+
+*(Best for a customer's Payments History tab when payments arrive in multiple shifts/installments—returns customer totals, `installment_number`, and `cumulative_paid` per shift.)*
+
+**Query Params (all optional):** `page` (default `1`), `limit` (default `10`, max `100`), `order_id`, `payment_mode` (`CASH | UPI | BANK_TRANSFER | CHEQUE | OTHER`), `search` (reference number, notes, order number), `start_date`, `end_date`.
+
+**Example:** `GET /customers/1/payments?page=1&limit=10`
+
+**Success Response — `200 OK`**
+```json
+{
+  "success": true,
+  "message": "Customer payment history retrieved successfully",
+  "data": {
+    "customer": {
+      "id": 1,
+      "name": "Ali Ahmed",
+      "phone": "03001234567",
+      "status": "ACTIVE"
+    },
+    "summary": {
+      "total_billed": "14000.00",
+      "total_paid": "9000.00",
+      "pending_balance": "5000.00",
+      "advance_credit": "0.00",
+      "total_installments": 3,
+      "last_payment_date": "2026-12-08T10:30:00.000Z"
+    },
+    "payments": [
+      {
+        "id": 3,
+        "installment_number": 3,
+        "customer_id": 1,
+        "order_id": null,
+        "order_number": null,
+        "amount": "2000.00",
+        "cumulative_paid": "9000.00",
+        "payment_mode": "UPI",
+        "payment_date": "2026-12-08T10:30:00.000Z",
+        "reference_number": "UPI-3344",
+        "notes": "3rd shift payment",
+        "received_by": 1,
+        "received_by_name": "Dev Agro Admin"
+      }
+    ]
+  },
+  "pagination": {
+    "totalRecords": 3
+  }
+}
+```
+*(When `payment_mode`, `order_id`, `search`, or date filters are active, `summary.filtered_total_paid` is also included.)*
+
+---
+
 ## 8. Customer Ledger (Full Accountability View)
 
 **`GET /customers/:id/ledger`** · Permission: `manage_customer_orders` → `view`

@@ -97,6 +97,67 @@ const getCustomerLedger = asyncHandler(async (req, res) => {
   return ApiResponse.success(res, 'Customer ledger retrieved successfully', ledger);
 });
 
+/**
+ * GET /api/v1/customers/:id/payments — Paginated customer payment shift/installment history
+ */
+const getCustomerPaymentHistory = asyncHandler(async (req, res) => {
+  const { id } = req.params;
+  const result = await CustomerOrder.getCustomerPaymentHistory(id, req.query);
+  if (!result) {
+    throw ApiError.notFound('Customer not found');
+  }
+
+  return ApiResponse.success(
+    res,
+    'Customer payment history retrieved successfully',
+    result.data,
+    200,
+    result.pagination
+  );
+});
+
+/**
+ * GET /api/v1/customers/:id/orders — Paginated previous orders list for a specific customer
+ */
+const getCustomerOrders = asyncHandler(async (req, res) => {
+  const { id } = req.params;
+  const result = await CustomerOrder.getCustomerOrdersList(id, req.query);
+  if (!result) {
+    throw ApiError.notFound('Customer not found');
+  }
+
+  return ApiResponse.success(
+    res,
+    'Customer orders retrieved successfully',
+    result.data,
+    200,
+    result.pagination
+  );
+});
+
+/**
+ * POST /api/v1/customers/:id/settle — Settle customer pending dues (full, partial, specific orders, or with discount)
+ */
+const settleCustomerDues = asyncHandler(async (req, res) => {
+  const { id } = req.params;
+  const result = await CustomerOrder.settleCustomerDues(id, req.body, req.user.id);
+  return ApiResponse.success(res, 'Customer dues settled successfully', result);
+});
+
+/**
+ * GET /api/v1/customers/due — List all customers with pending payments due
+ */
+const listCustomersWithDue = asyncHandler(async (req, res) => {
+  const result = await CustomerOrder.getCustomersWithDue(req.query);
+  return ApiResponse.success(
+    res,
+    'Customers with pending dues retrieved successfully',
+    result.data,
+    200,
+    result.pagination
+  );
+});
+
 module.exports = {
   listOrders,
   createOrder,
@@ -106,5 +167,9 @@ module.exports = {
   listPayments,
   recordPayment,
   getCustomerLedger,
+  getCustomerPaymentHistory,
+  getCustomerOrders,
+  settleCustomerDues,
+  listCustomersWithDue,
 };
 

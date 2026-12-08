@@ -336,6 +336,7 @@ const initTables = async (connection) => {
       \`customer_id\` bigint(20) unsigned NOT NULL,
       \`order_id\` bigint(20) unsigned DEFAULT NULL,
       \`amount\` decimal(15,2) NOT NULL,
+      \`payment_type\` enum('PAYMENT','DISCOUNT') NOT NULL DEFAULT 'PAYMENT',
       \`payment_mode\` enum('CASH','UPI','BANK_TRANSFER','CHEQUE','OTHER') NOT NULL DEFAULT 'CASH',
       \`payment_date\` datetime NOT NULL DEFAULT current_timestamp(),
       \`reference_number\` varchar(100) DEFAULT NULL,
@@ -352,6 +353,13 @@ const initTables = async (connection) => {
       CONSTRAINT \`fk_customer_payments_user\` FOREIGN KEY (\`received_by\`) REFERENCES \`users\` (\`id\`) ON DELETE SET NULL ON UPDATE CASCADE
     ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4;
   `);
+
+  const [custPayTypeCol] = await connection.query("SHOW COLUMNS FROM customer_payments LIKE 'payment_type'");
+  if (custPayTypeCol.length === 0) {
+    await connection.query(
+      "ALTER TABLE customer_payments ADD COLUMN payment_type enum('PAYMENT','DISCOUNT') NOT NULL DEFAULT 'PAYMENT' AFTER amount"
+    );
+  }
 };
 
 /** Track whether DB has been initialized */
