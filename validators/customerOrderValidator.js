@@ -119,6 +119,7 @@ const customerOrdersListQuerySchema = {
     payment_status: Joi.string().valid('UNPAID', 'PARTIAL', 'PAID').allow(''),
     only_due: Joi.boolean().optional(),
     include_items: Joi.boolean().optional(),
+    include_payments: Joi.boolean().optional(),
     start_date: Joi.date().optional().allow('', null),
     end_date: Joi.date().optional().allow('', null),
   }),

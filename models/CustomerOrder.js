@@ -433,6 +433,22 @@ class CustomerOrder {
       if (recordedPaymentId) {
         createdOrder.payment_recorded = await this.findPaymentById(recordedPaymentId);
       }
+
+      const [prevOrders] = await pool.execute(
+        `SELECT co.*,
+                GREATEST(0, co.total_amount - co.paid_amount) AS due_amount,
+                u.name AS created_by_name,
+                (SELECT COUNT(*) FROM customer_order_items coi WHERE coi.order_id = co.id) AS total_items
+         FROM customer_orders co
+         LEFT JOIN users u ON co.created_by = u.id
+         WHERE co.customer_id = ? AND co.id != ? AND co.status != 'CANCELLED'
+         ORDER BY co.order_date DESC, co.id DESC
+         LIMIT 20`,
+        [customer_id, orderId]
+      );
+      await this.attachOrderItems(prevOrders);
+      createdOrder.previous_orders = prevOrders;
+
       return createdOrder;
     } catch (error) {
       await connection.rollback();
@@ -629,7 +645,67 @@ class CustomerOrder {
   }
 
   /**
+   * Batch-load and attach items[] onto an array of order rows
+   */
+  static async attachOrderItems(orders) {
+    if (!Array.isArray(orders) || orders.length === 0) return orders;
+
+    const orderIds = orders.map((o) => o.id);
+    const placeholders = orderIds.map(() => '?').join(',');
+    const [itemRows] = await pool.execute(
+      `SELECT coi.*, pr.product_name, pr.sku, pr.uom, un.name AS uom_name, pr.per
+       FROM customer_order_items coi
+       JOIN products pr ON coi.product_id = pr.id
+       LEFT JOIN units un ON pr.uom = un.id
+       WHERE coi.order_id IN (${placeholders})
+       ORDER BY coi.id ASC`,
+      orderIds
+    );
+
+    const itemsByOrder = new Map();
+    for (const item of itemRows) {
+      if (!itemsByOrder.has(item.order_id)) itemsByOrder.set(item.order_id, []);
+      itemsByOrder.get(item.order_id).push(item);
+    }
+
+    for (const order of orders) {
+      order.items = itemsByOrder.get(order.id) || [];
+    }
+    return orders;
+  }
+
+  /**
+   * Batch-load and attach order-tagged payments[] onto an array of order rows
+   */
+  static async attachOrderPayments(orders) {
+    if (!Array.isArray(orders) || orders.length === 0) return orders;
+
+    const orderIds = orders.map((o) => o.id);
+    const placeholders = orderIds.map(() => '?').join(',');
+    const [payRows] = await pool.execute(
+      `SELECT cp.*, u.name AS received_by_name
+       FROM customer_payments cp
+       LEFT JOIN users u ON cp.received_by = u.id
+       WHERE cp.order_id IN (${placeholders})
+       ORDER BY cp.payment_date DESC, cp.id DESC`,
+      orderIds
+    );
+
+    const paymentsByOrder = new Map();
+    for (const p of payRows) {
+      if (!paymentsByOrder.has(p.order_id)) paymentsByOrder.set(p.order_id, []);
+      paymentsByOrder.get(p.order_id).push(p);
+    }
+
+    for (const order of orders) {
+      order.payments = paymentsByOrder.get(order.id) || [];
+    }
+    return orders;
+  }
+
+  /**
    * Record a standalone customer payment (partial, full, or general account recovery)
+   * and return order-wise settlement breakdown
    */
   static async recordPayment({
     customer_id,
@@ -670,6 +746,24 @@ class CustomerOrder {
         }
       }
 
+      // Snapshot pre-payment state of active orders for order-wise breakdown
+      const [beforeOrders] = await connection.execute(
+        `SELECT id, paid_amount, payment_status
+         FROM customer_orders
+         WHERE customer_id = ? AND status != 'CANCELLED'
+         FOR UPDATE`,
+        [customer_id]
+      );
+      const beforeMap = new Map(
+        beforeOrders.map((o) => [
+          o.id,
+          {
+            paid_amount: roundMoney(o.paid_amount),
+            payment_status: o.payment_status,
+          },
+        ])
+      );
+
       const pDate = payment_date ? new Date(payment_date) : new Date();
       const [payRes] = await connection.execute(
         `INSERT INTO customer_payments (
@@ -693,7 +787,50 @@ class CustomerOrder {
 
       const payment = await this.findPaymentById(payRes.insertId);
       const customerLedger = await this.getCustomerSummary(customer_id);
-      return { payment, customer_ledger: customerLedger };
+
+      const [afterOrders] = await pool.execute(
+        `SELECT co.*,
+                GREATEST(0, co.total_amount - co.paid_amount) AS due_amount,
+                u.name AS created_by_name,
+                (SELECT COUNT(*) FROM customer_order_items coi WHERE coi.order_id = co.id) AS total_items
+         FROM customer_orders co
+         LEFT JOIN users u ON co.created_by = u.id
+         WHERE co.customer_id = ? AND co.status != 'CANCELLED'
+         ORDER BY co.order_date DESC, co.id DESC`,
+        [customer_id]
+      );
+      await this.attachOrderItems(afterOrders);
+
+      const settledOrders = [];
+      for (const ord of afterOrders) {
+        const before = beforeMap.get(ord.id);
+        const prevPaid = before ? before.paid_amount : 0;
+        const newPaid = roundMoney(ord.paid_amount);
+        const paidNow = roundMoney(newPaid - prevPaid);
+        ord.paid_now = paidNow.toFixed(2);
+
+        if (paidNow > 0) {
+          settledOrders.push({
+            order_id: ord.id,
+            order_number: ord.order_number,
+            order_date: ord.order_date,
+            total_amount: roundMoney(ord.total_amount).toFixed(2),
+            previous_paid: prevPaid.toFixed(2),
+            paid_now: paidNow.toFixed(2),
+            new_paid: newPaid.toFixed(2),
+            due_amount: Math.max(0, roundMoney(Number(ord.total_amount) - newPaid)).toFixed(2),
+            payment_status: ord.payment_status,
+            status: ord.status,
+          });
+        }
+      }
+
+      return {
+        payment,
+        customer_ledger: customerLedger,
+        settled_orders: settledOrders,
+        orders: afterOrders,
+      };
     } catch (error) {
       await connection.rollback();
       throw error;
@@ -1025,6 +1162,7 @@ class CustomerOrder {
       payment_status = '',
       only_due = false,
       include_items = false,
+      include_payments = false,
       start_date = '',
       end_date = '',
     } = {}
@@ -1103,29 +1241,12 @@ class CustomerOrder {
       params
     );
 
-    // Batch-load items[] if requested
-    if ((include_items === true || include_items === 'true') && orders.length > 0) {
-      const orderIds = orders.map((o) => o.id);
-      const placeholders = orderIds.map(() => '?').join(',');
-      const [itemRows] = await pool.execute(
-        `SELECT coi.*, pr.product_name, pr.sku, pr.uom, un.name AS uom_name, pr.per
-         FROM customer_order_items coi
-         JOIN products pr ON coi.product_id = pr.id
-         LEFT JOIN units un ON pr.uom = un.id
-         WHERE coi.order_id IN (${placeholders})
-         ORDER BY coi.id ASC`,
-        orderIds
-      );
-
-      const itemsByOrder = new Map();
-      for (const item of itemRows) {
-        if (!itemsByOrder.has(item.order_id)) itemsByOrder.set(item.order_id, []);
-        itemsByOrder.get(item.order_id).push(item);
-      }
-
-      for (const order of orders) {
-        order.items = itemsByOrder.get(order.id) || [];
-      }
+    // Batch-load items[] and/or payments[] if requested
+    if (include_items === true || include_items === 'true') {
+      await this.attachOrderItems(orders);
+    }
+    if (include_payments === true || include_payments === 'true') {
+      await this.attachOrderPayments(orders);
     }
 
     return {
