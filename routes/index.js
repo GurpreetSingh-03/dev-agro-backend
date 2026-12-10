@@ -15,6 +15,7 @@ const purchaseRoutes = require('./purchaseRoutes');
 const inventoryRoutes = require('./inventoryRoutes');
 const customerOrderRoutes = require('./customerOrderRoutes');
 const customerPaymentRoutes = require('./customerPaymentRoutes');
+const dashboardRoutes = require('./dashboardRoutes');
 
 const router = express.Router();
 
@@ -34,6 +35,7 @@ router.use('/purchases', purchaseRoutes);
 router.use('/inventory', inventoryRoutes);
 router.use('/customer-orders', customerOrderRoutes);
 router.use('/customer-payments', customerPaymentRoutes);
+router.use('/dashboard', dashboardRoutes);
 
 module.exports = router;
 
