@@ -2,6 +2,7 @@ const express = require('express');
 const supplierController = require('../controllers/supplierController');
 const { authenticate, checkPermission } = require('../middlewares/authMiddleware');
 const validate = require('../middlewares/validateMiddleware');
+const { PERMISSIONS, SUB_PERMISSIONS } = require('../constants/appConstants');
 const {
   createSupplierSchema,
   updateSupplierSchema,
@@ -16,12 +17,12 @@ router.use(authenticate);
 // Static route mounted before /:id
 router.get('/dropdown', supplierController.suppliersDropdown);
 
-router.get('/', checkPermission('manage_suppliers', 'view'), validate(supplierQuerySchema), supplierController.listSuppliers);
-router.post('/', checkPermission('manage_suppliers', 'add'), validate(createSupplierSchema), supplierController.createSupplier);
+router.get('/', checkPermission(PERMISSIONS.MANAGE_SUPPLIERS, SUB_PERMISSIONS.VIEW), validate(supplierQuerySchema), supplierController.listSuppliers);
+router.post('/', checkPermission(PERMISSIONS.MANAGE_SUPPLIERS, SUB_PERMISSIONS.ADD), validate(createSupplierSchema), supplierController.createSupplier);
 
-router.patch('/:id/status', checkPermission('manage_suppliers', 'edit'), validate(updateSupplierStatusSchema), supplierController.updateSupplierStatus);
-router.get('/:id', checkPermission('manage_suppliers', 'view'), supplierController.getSupplierById);
-router.put('/:id', checkPermission('manage_suppliers', 'edit'), validate(updateSupplierSchema), supplierController.updateSupplier);
+router.patch('/:id/status', checkPermission(PERMISSIONS.MANAGE_SUPPLIERS, SUB_PERMISSIONS.EDIT), validate(updateSupplierStatusSchema), supplierController.updateSupplierStatus);
+router.get('/:id', checkPermission(PERMISSIONS.MANAGE_SUPPLIERS, SUB_PERMISSIONS.VIEW), supplierController.getSupplierById);
+router.put('/:id', checkPermission(PERMISSIONS.MANAGE_SUPPLIERS, SUB_PERMISSIONS.EDIT), validate(updateSupplierSchema), supplierController.updateSupplier);
 
 module.exports = router;
 

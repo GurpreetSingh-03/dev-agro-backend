@@ -3,6 +3,7 @@ const productController = require('../controllers/productController');
 const { authenticate, checkPermission } = require('../middlewares/authMiddleware');
 const validate = require('../middlewares/validateMiddleware');
 const { uploadSpreadsheet } = require('../middlewares/uploadMiddleware');
+const { PERMISSIONS, SUB_PERMISSIONS } = require('../constants/appConstants');
 const {
   createProductSchema,
   updateProductSchema,
@@ -22,19 +23,19 @@ router.get('/enums/uoms', productController.getUomEnums);
 
 router.post(
   '/import',
-  checkPermission('manage_products', 'add'),
+  checkPermission(PERMISSIONS.MANAGE_PRODUCTS, SUB_PERMISSIONS.ADD),
   uploadSpreadsheet.single('file'),
   productController.importProductsFile
 );
-router.post('/import-bulk', checkPermission('manage_products', 'add'), productController.importProductsBulk);
+router.post('/import-bulk', checkPermission(PERMISSIONS.MANAGE_PRODUCTS, SUB_PERMISSIONS.ADD), productController.importProductsBulk);
 
-router.get('/', checkPermission('manage_products', 'view'), validate(productQuerySchema), productController.listProducts);
-router.post('/', checkPermission('manage_products', 'add'), validate(createProductSchema), productController.createProduct);
+router.get('/', checkPermission(PERMISSIONS.MANAGE_PRODUCTS, SUB_PERMISSIONS.VIEW), validate(productQuerySchema), productController.listProducts);
+router.post('/', checkPermission(PERMISSIONS.MANAGE_PRODUCTS, SUB_PERMISSIONS.ADD), validate(createProductSchema), productController.createProduct);
 
-router.patch('/:id/status', checkPermission('manage_products', 'edit'), validate(updateProductStatusSchema), productController.updateProductStatus);
-router.get('/:id', checkPermission('manage_products', 'view'), productController.getProductById);
-router.put('/:id', checkPermission('manage_products', 'edit'), validate(updateProductSchema), productController.updateProduct);
-router.delete('/:id', checkPermission('manage_products', 'delete'), productController.deleteProduct);
+router.patch('/:id/status', checkPermission(PERMISSIONS.MANAGE_PRODUCTS, SUB_PERMISSIONS.EDIT), validate(updateProductStatusSchema), productController.updateProductStatus);
+router.get('/:id', checkPermission(PERMISSIONS.MANAGE_PRODUCTS, SUB_PERMISSIONS.VIEW), productController.getProductById);
+router.put('/:id', checkPermission(PERMISSIONS.MANAGE_PRODUCTS, SUB_PERMISSIONS.EDIT), validate(updateProductSchema), productController.updateProduct);
+router.delete('/:id', checkPermission(PERMISSIONS.MANAGE_PRODUCTS, SUB_PERMISSIONS.DELETE), productController.deleteProduct);
 
 module.exports = router;
 

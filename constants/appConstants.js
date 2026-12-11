@@ -4,6 +4,22 @@ const APP_CONSTANTS = {
     ADMIN: 'ADMIN',
     STAFF: 'STAFF',
   },
+  PERMISSIONS: {
+    MANAGE_DASHBOARD: 'manage_dashboard',
+    MANAGE_USERS: 'manage_users',
+    MANAGE_PRODUCTS: 'manage_products',
+    MANAGE_CUSTOMERS: 'manage_customers',
+    MANAGE_SUPPLIERS: 'manage_suppliers',
+    MANAGE_PURCHASES: 'manage_purchases',
+    MANAGE_INVENTORY: 'manage_inventory',
+    MANAGE_CUSTOMER_ORDERS: 'manage_customer_orders',
+  },
+  SUB_PERMISSIONS: {
+    ADD: 'add',
+    EDIT: 'edit',
+    VIEW: 'view',
+    DELETE: 'delete',
+  },
   STATUS: {
     ACTIVE: 'ACTIVE',
     INACTIVE: 'INACTIVE',

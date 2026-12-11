@@ -1,7 +1,8 @@
 const express = require('express');
 const dashboardController = require('../controllers/dashboardController');
-const { authenticate } = require('../middlewares/authMiddleware');
+const { authenticate, checkPermission } = require('../middlewares/authMiddleware');
 const validate = require('../middlewares/validateMiddleware');
+const { PERMISSIONS, SUB_PERMISSIONS } = require('../constants/appConstants');
 const {
   dashboardSummaryQuerySchema,
   dashboardChartsQuerySchema,
@@ -13,6 +14,7 @@ const {
 const router = express.Router();
 
 router.use(authenticate);
+router.use(checkPermission(PERMISSIONS.MANAGE_DASHBOARD, SUB_PERMISSIONS.VIEW));
 
 router.get('/', validate(dashboardSummaryQuerySchema), dashboardController.getSummary);
 router.get('/summary', validate(dashboardSummaryQuerySchema), dashboardController.getSummary);

@@ -1,4 +1,5 @@
 const { pool } = require('../config/db');
+const { PERMISSIONS, SUB_PERMISSIONS } = require('../constants/appConstants');
 
 class Permission {
   /**
@@ -90,21 +91,26 @@ class Permission {
   }
 
   /**
-   * Seed default permissions ('manage_users' and 'manage_products') and the 4 master sub-permissions (add, edit, view, delete)
+   * Seed all default permission modules and the 4 master sub-permissions (add, edit, view, delete)
    */
   static async seedDefaultPermissions() {
     try {
       const standardSubs = [
-        { name: 'add', label: 'Add' },
-        { name: 'edit', label: 'Edit' },
-        { name: 'view', label: 'View' },
-        { name: 'delete', label: 'Delete' },
+        { name: SUB_PERMISSIONS.ADD, label: 'Add' },
+        { name: SUB_PERMISSIONS.EDIT, label: 'Edit' },
+        { name: SUB_PERMISSIONS.VIEW, label: 'View' },
+        { name: SUB_PERMISSIONS.DELETE, label: 'Delete' },
       ];
 
       const defaultModules = [
-        { name: 'manage_users', label: 'Manage Users' },
-        { name: 'manage_products', label: 'Manage Products' },
-        { name: 'manage_customer_orders', label: 'Manage Customer Orders' },
+        { name: PERMISSIONS.MANAGE_DASHBOARD, label: 'Manage Dashboard' },
+        { name: PERMISSIONS.MANAGE_USERS, label: 'Manage Users' },
+        { name: PERMISSIONS.MANAGE_PRODUCTS, label: 'Manage Products' },
+        { name: PERMISSIONS.MANAGE_CUSTOMERS, label: 'Manage Customers' },
+        { name: PERMISSIONS.MANAGE_SUPPLIERS, label: 'Manage Suppliers' },
+        { name: PERMISSIONS.MANAGE_PURCHASES, label: 'Manage Purchases' },
+        { name: PERMISSIONS.MANAGE_INVENTORY, label: 'Manage Inventory' },
+        { name: PERMISSIONS.MANAGE_CUSTOMER_ORDERS, label: 'Manage Customer Orders' },
       ];
 
       // 1. Clean up any extra/duplicate sub-permissions from database
