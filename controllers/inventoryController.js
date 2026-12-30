@@ -20,10 +20,11 @@ const listInventory = asyncHandler(async (req, res) => {
  * PUT/POST /api/v1/inventory — Edit/Adjust inventory stock for a product
  */
 const updateInventory = asyncHandler(async (req, res) => {
-  const { product_id, quantity, movement_type, notes } = req.body;
+  const { product_id, supplier_id, quantity, movement_type, notes } = req.body;
 
   const updatedStock = await Inventory.updateStock({
     product_id,
+    supplier_id: supplier_id || null,
     quantity,
     movement_type,
     notes,
@@ -59,13 +60,14 @@ const updateInventoryByProductId = asyncHandler(async (req, res) => {
     return ApiResponse.badRequest(res, 'Invalid product ID format');
   }
 
-  const { quantity, movement_type, notes } = req.body || {};
+  const { quantity, movement_type, notes, supplier_id } = req.body || {};
   if (quantity === undefined || isNaN(quantity) || Number(quantity) < 0) {
     return ApiResponse.badRequest(res, 'Valid quantity (>= 0) is required');
   }
 
   const updatedStock = await Inventory.updateStock({
     product_id: productId,
+    supplier_id: supplier_id || null,
     quantity,
     movement_type: movement_type || 'ADJUSTMENT_IN',
     notes,
@@ -75,10 +77,24 @@ const updateInventoryByProductId = asyncHandler(async (req, res) => {
   return ApiResponse.success(res, 'Product inventory stock updated successfully', updatedStock);
 });
 
+/**
+ * GET /api/v1/inventory/:product_id/suppliers — Get supplier-wise available stock (FIFO ordered)
+ */
+const getProductSuppliersStock = asyncHandler(async (req, res) => {
+  const productId = parseInt(req.params.product_id, 10);
+  if (isNaN(productId) || productId <= 0) {
+    return ApiResponse.badRequest(res, 'Invalid product ID format');
+  }
+
+  const suppliersStock = await Inventory.getProductSupplierStock(productId);
+  return ApiResponse.success(res, 'Product supplier-wise stock retrieved successfully', suppliersStock);
+});
+
 module.exports = {
   listInventory,
   updateInventory,
   getInventoryByProductId,
   updateInventoryByProductId,
+  getProductSuppliersStock,
 };
 

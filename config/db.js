@@ -117,9 +117,7 @@ const initTables = async (connection) => {
       \`sku\` varchar(100) DEFAULT NULL,
       \`molecule\` text DEFAULT NULL,
       \`segment\` enum('Fungicide','Insecticide','Herbicide','Pesticide','Fertilizer','Biostimulant','Growth Regulator','Seeds','Tools','Other') DEFAULT 'Fungicide',
-      \`per\` decimal(10,2) NOT NULL DEFAULT 1.00,
       \`uom\` bigint(20) unsigned DEFAULT NULL,
-      \`qty_per_case\` int(11) NOT NULL DEFAULT 1,
       \`super_cash_net_price\` decimal(10,2) NOT NULL DEFAULT 0.00,
       \`credit_net_price\` decimal(10,2) NOT NULL DEFAULT 0.00,
       \`status\` enum('ACTIVE','INACTIVE') NOT NULL DEFAULT 'ACTIVE',
@@ -156,6 +154,18 @@ const initTables = async (connection) => {
       await connection.query("ALTER TABLE products ADD CONSTRAINT fk_products_uom FOREIGN KEY (uom) REFERENCES units(id) ON DELETE SET NULL ON UPDATE CASCADE");
     }
     console.log('[Migration] products.uom converted from enum to bigint unsigned FK');
+  }
+
+  const [prodQtyPerCaseCol] = await connection.query("SHOW COLUMNS FROM products LIKE 'qty_per_case'");
+  if (prodQtyPerCaseCol.length > 0) {
+    await connection.query("ALTER TABLE products DROP COLUMN qty_per_case");
+    console.log('[Migration] Dropped qty_per_case column from products');
+  }
+
+  const [prodPerCol] = await connection.query("SHOW COLUMNS FROM products LIKE 'per'");
+  if (prodPerCol.length > 0) {
+    await connection.query("ALTER TABLE products DROP COLUMN per");
+    console.log('[Migration] Dropped per column from products');
   }
 
   // 6. suppliers table
@@ -253,6 +263,8 @@ const initTables = async (connection) => {
     CREATE TABLE IF NOT EXISTS \`inventory_movements\` (
       \`id\` bigint(20) unsigned NOT NULL AUTO_INCREMENT,
       \`product_id\` bigint(20) unsigned NOT NULL,
+      \`supplier_id\` bigint(20) unsigned DEFAULT NULL,
+      \`batch_id\` bigint(20) unsigned DEFAULT NULL,
       \`movement_type\` enum('PURCHASE','CUSTOMER_ISSUE','CUSTOMER_RETURN','ADJUSTMENT_IN','ADJUSTMENT_OUT','DAMAGE') NOT NULL,
       \`quantity\` decimal(15,3) NOT NULL,
       \`reference_type\` varchar(50) DEFAULT NULL,
@@ -316,6 +328,7 @@ const initTables = async (connection) => {
       \`id\` bigint(20) unsigned NOT NULL AUTO_INCREMENT,
       \`order_id\` bigint(20) unsigned NOT NULL,
       \`product_id\` bigint(20) unsigned NOT NULL,
+      \`supplier_id\` bigint(20) unsigned DEFAULT NULL,
       \`quantity\` decimal(15,3) NOT NULL,
       \`unit_price\` decimal(15,2) NOT NULL,
       \`gst_percentage\` decimal(5,2) NOT NULL DEFAULT 0.00,
@@ -358,6 +371,85 @@ const initTables = async (connection) => {
   if (custPayTypeCol.length === 0) {
     await connection.query(
       "ALTER TABLE customer_payments ADD COLUMN payment_type enum('PAYMENT','DISCOUNT') NOT NULL DEFAULT 'PAYMENT' AFTER amount"
+    );
+  }
+
+  // Migration: add father_name to customers table
+  const [custFatherCol] = await connection.query("SHOW COLUMNS FROM customers LIKE 'father_name'");
+  if (custFatherCol.length === 0) {
+    await connection.query("ALTER TABLE customers ADD COLUMN father_name varchar(150) DEFAULT NULL AFTER name");
+    console.log('[Migration] Added father_name column to customers');
+  }
+
+  // 15. inventory_batches table (Tracks supplier-wise & FIFO stock lots)
+  await connection.query(`
+    CREATE TABLE IF NOT EXISTS \`inventory_batches\` (
+      \`id\` bigint(20) unsigned NOT NULL AUTO_INCREMENT,
+      \`product_id\` bigint(20) unsigned NOT NULL,
+      \`supplier_id\` bigint(20) unsigned DEFAULT NULL,
+      \`purchase_id\` bigint(20) unsigned DEFAULT NULL,
+      \`initial_quantity\` decimal(15,3) NOT NULL DEFAULT 0.000,
+      \`remaining_quantity\` decimal(15,3) NOT NULL DEFAULT 0.000,
+      \`received_at\` datetime NOT NULL DEFAULT current_timestamp(),
+      \`created_at\` timestamp NOT NULL DEFAULT current_timestamp(),
+      \`updated_at\` timestamp NOT NULL DEFAULT current_timestamp() ON UPDATE current_timestamp(),
+      PRIMARY KEY (\`id\`),
+      KEY \`idx_inv_batches_product\` (\`product_id\`),
+      KEY \`idx_inv_batches_supplier\` (\`supplier_id\`),
+      KEY \`idx_inv_batches_fifo\` (\`product_id\`, \`remaining_quantity\`, \`received_at\`, \`id\`),
+      CONSTRAINT \`fk_inv_batches_product\` FOREIGN KEY (\`product_id\`) REFERENCES \`products\` (\`id\`) ON DELETE RESTRICT ON UPDATE CASCADE,
+      CONSTRAINT \`fk_inv_batches_supplier\` FOREIGN KEY (\`supplier_id\`) REFERENCES \`suppliers\` (\`id\`) ON DELETE SET NULL ON UPDATE CASCADE,
+      CONSTRAINT \`fk_inv_batches_purchase\` FOREIGN KEY (\`purchase_id\`) REFERENCES \`purchases\` (\`id\`) ON DELETE SET NULL ON UPDATE CASCADE
+    ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4;
+  `);
+
+  // Migration: add supplier_id to customer_order_items
+  const [coiSupplierCol] = await connection.query("SHOW COLUMNS FROM customer_order_items LIKE 'supplier_id'");
+  if (coiSupplierCol.length === 0) {
+    await connection.query(
+      "ALTER TABLE customer_order_items ADD COLUMN supplier_id bigint(20) unsigned DEFAULT NULL AFTER product_id, ADD KEY idx_coi_supplier (supplier_id)"
+    );
+    console.log('[Migration] Added supplier_id column to customer_order_items');
+  }
+
+  // Migration: add supplier_id & batch_id to inventory_movements
+  const [imSupplierCol] = await connection.query("SHOW COLUMNS FROM inventory_movements LIKE 'supplier_id'");
+  if (imSupplierCol.length === 0) {
+    await connection.query(
+      "ALTER TABLE inventory_movements ADD COLUMN supplier_id bigint(20) unsigned DEFAULT NULL AFTER product_id, ADD KEY idx_im_supplier (supplier_id)"
+    );
+  }
+  const [imBatchCol] = await connection.query("SHOW COLUMNS FROM inventory_movements LIKE 'batch_id'");
+  if (imBatchCol.length === 0) {
+    await connection.query(
+      "ALTER TABLE inventory_movements ADD COLUMN batch_id bigint(20) unsigned DEFAULT NULL AFTER supplier_id, ADD KEY idx_im_batch (batch_id)"
+    );
+  }
+
+  // Backfill existing positive inventory into inventory_batches if product has no batch rows yet
+  const [unbatchedInv] = await connection.query(`
+    SELECT i.product_id, i.quantity
+    FROM inventory i
+    WHERE i.quantity > 0
+      AND NOT EXISTS (SELECT 1 FROM inventory_batches ib WHERE ib.product_id = i.product_id)
+  `);
+  for (const row of unbatchedInv) {
+    const [latestPur] = await connection.query(
+      `SELECT p.id AS purchase_id, p.supplier_id, p.purchase_date
+       FROM purchase_items pi
+       JOIN purchases p ON pi.purchase_id = p.id
+       WHERE pi.product_id = ? AND p.status = 'DELIVERED'
+       ORDER BY p.purchase_date DESC, p.id DESC
+       LIMIT 1`,
+      [row.product_id]
+    );
+    const supId = latestPur[0]?.supplier_id || null;
+    const purId = latestPur[0]?.purchase_id || null;
+    const recDate = latestPur[0]?.purchase_date || new Date();
+    await connection.query(
+      `INSERT INTO inventory_batches (product_id, supplier_id, purchase_id, initial_quantity, remaining_quantity, received_at)
+       VALUES (?, ?, ?, ?, ?, ?)`,
+      [row.product_id, supId, purId, row.quantity, row.quantity, recDate]
     );
   }
 };

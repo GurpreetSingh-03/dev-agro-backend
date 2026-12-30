@@ -9,6 +9,9 @@ const createCustomerSchema = {
       'string.min': 'Customer name must be at least 2 characters.',
       'string.max': 'Customer name cannot exceed 150 characters.',
     }),
+    father_name: Joi.string().trim().max(150).allow('', null).optional().messages({
+      'string.max': 'Father name cannot exceed 150 characters.',
+    }),
     phone: Joi.string().trim().max(20).allow('', null).optional().messages({
       'string.max': 'Phone number cannot exceed 20 characters.',
     }),
@@ -25,6 +28,9 @@ const updateCustomerSchema = {
       'string.empty': 'Customer name cannot be empty.',
       'string.min': 'Customer name must be at least 2 characters.',
       'string.max': 'Customer name cannot exceed 150 characters.',
+    }),
+    father_name: Joi.string().trim().max(150).allow('', null).optional().messages({
+      'string.max': 'Father name cannot exceed 150 characters.',
     }),
     phone: Joi.string().trim().max(20).allow('', null).optional().messages({
       'string.max': 'Phone number cannot exceed 20 characters.',

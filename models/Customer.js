@@ -8,7 +8,7 @@ class Customer {
    */
   static async findCustomerById(id) {
     const [rows] = await pool.execute(
-      `SELECT id, name, phone, address, status, created_at, updated_at 
+      `SELECT id, name, father_name, phone, address, status, created_at, updated_at 
        FROM customers 
        WHERE id = ?`,
       [id]
@@ -25,14 +25,15 @@ class Customer {
    * @param {string} [customerData.status]
    * @returns {Promise<object>}
    */
-  static async createCustomer({ name, phone = null, address = null, status = 'ACTIVE' }) {
+  static async createCustomer({ name, father_name = null, phone = null, address = null, status = 'ACTIVE' }) {
     const query = `
-      INSERT INTO customers (name, phone, address, status)
-      VALUES (?, ?, ?, ?)
+      INSERT INTO customers (name, father_name, phone, address, status)
+      VALUES (?, ?, ?, ?, ?)
     `;
 
     const [result] = await pool.execute(query, [
       name.trim(),
+      father_name && String(father_name).trim() ? String(father_name).trim() : null,
       phone && String(phone).trim() ? String(phone).trim() : null,
       address && String(address).trim() ? String(address).trim() : null,
       status || 'ACTIVE',
@@ -53,6 +54,7 @@ class Customer {
 
     const updatedData = {
       name: data.name !== undefined ? data.name.trim() : existing.name,
+      father_name: data.father_name !== undefined ? (data.father_name && String(data.father_name).trim() ? String(data.father_name).trim() : null) : existing.father_name,
       phone: data.phone !== undefined ? (data.phone && String(data.phone).trim() ? String(data.phone).trim() : null) : existing.phone,
       address: data.address !== undefined ? (data.address && String(data.address).trim() ? String(data.address).trim() : null) : existing.address,
       status: data.status !== undefined ? data.status : existing.status,
@@ -60,12 +62,13 @@ class Customer {
 
     const query = `
       UPDATE customers 
-      SET name = ?, phone = ?, address = ?, status = ?
+      SET name = ?, father_name = ?, phone = ?, address = ?, status = ?
       WHERE id = ?
     `;
 
     await pool.execute(query, [
       updatedData.name,
+      updatedData.father_name,
       updatedData.phone,
       updatedData.address,
       updatedData.status,
@@ -105,8 +108,8 @@ class Customer {
 
     if (search && search.trim() !== '') {
       const searchTerm = `%${search.trim()}%`;
-      conditions.push(`(name LIKE ? OR phone LIKE ? OR address LIKE ?)`);
-      params.push(searchTerm, searchTerm, searchTerm);
+      conditions.push(`(name LIKE ? OR father_name LIKE ? OR phone LIKE ? OR address LIKE ?)`);
+      params.push(searchTerm, searchTerm, searchTerm, searchTerm);
     }
 
     if (status && status.trim() !== '') {
@@ -117,7 +120,7 @@ class Customer {
     const whereClause = conditions.length ? `WHERE ${conditions.join(' AND ')}` : '';
 
     const countQuery = `SELECT COUNT(*) AS total FROM customers ${whereClause}`;
-    const selectQuery = `SELECT id, name, phone, address, status, created_at, updated_at FROM customers ${whereClause} ORDER BY id DESC`;
+    const selectQuery = `SELECT id, name, father_name, phone, address, status, created_at, updated_at FROM customers ${whereClause} ORDER BY id DESC`;
 
     return paginateQuery({
       pool,

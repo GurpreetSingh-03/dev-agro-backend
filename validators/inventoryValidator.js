@@ -6,6 +6,7 @@ const updateInventorySchema = {
       'any.required': 'Product ID is required.',
       'number.base': 'Product ID must be a valid number.',
     }),
+    supplier_id: Joi.number().integer().positive().allow(null).optional(),
     quantity: Joi.number().min(0).required().messages({
       'any.required': 'Quantity is required.',
       'number.min': 'Quantity cannot be negative.',

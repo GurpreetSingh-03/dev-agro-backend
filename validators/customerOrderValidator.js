@@ -8,6 +8,7 @@ const createCustomerOrderSchema = {
       'any.required': 'Customer ID is required.',
       'number.base': 'Customer ID must be a valid number.',
     }),
+    supplier_id: Joi.number().integer().positive().allow(null).optional(),
     order_date: Joi.date().optional().allow('', null),
     pricing_type: Joi.string().valid('SUPER_CASH', 'CREDIT').default('CREDIT'),
     status: Joi.string().valid('PENDING', 'DELIVERED').default('DELIVERED'),
@@ -18,6 +19,7 @@ const createCustomerOrderSchema = {
           product_id: Joi.number().integer().positive().required().messages({
             'any.required': 'Product ID is required for each order item.',
           }),
+          supplier_id: Joi.number().integer().positive().allow(null).optional(),
           quantity: Joi.number().positive().required().messages({
             'any.required': 'Quantity is required for each order item.',
             'number.positive': 'Quantity must be greater than 0.',

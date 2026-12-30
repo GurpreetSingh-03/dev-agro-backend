@@ -13,6 +13,7 @@ router.get('/', checkPermission(PERMISSIONS.MANAGE_INVENTORY, SUB_PERMISSIONS.VI
 router.put('/', checkPermission(PERMISSIONS.MANAGE_INVENTORY, SUB_PERMISSIONS.EDIT), validate(updateInventorySchema), inventoryController.updateInventory);
 router.post('/', checkPermission(PERMISSIONS.MANAGE_INVENTORY, SUB_PERMISSIONS.EDIT), validate(updateInventorySchema), inventoryController.updateInventory);
 
+router.get('/:product_id/suppliers', checkPermission(PERMISSIONS.MANAGE_INVENTORY, SUB_PERMISSIONS.VIEW), inventoryController.getProductSuppliersStock);
 router.get('/:product_id', checkPermission(PERMISSIONS.MANAGE_INVENTORY, SUB_PERMISSIONS.VIEW), inventoryController.getInventoryByProductId);
 router.put('/:product_id', checkPermission(PERMISSIONS.MANAGE_INVENTORY, SUB_PERMISSIONS.EDIT), inventoryController.updateInventoryByProductId);
 router.patch('/:product_id', checkPermission(PERMISSIONS.MANAGE_INVENTORY, SUB_PERMISSIONS.EDIT), inventoryController.updateInventoryByProductId);

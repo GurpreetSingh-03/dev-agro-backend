@@ -13,11 +13,7 @@ class Product {
     if (clean === 'L' || clean.includes('LTR') || clean.includes('LITER') || clean.includes('LITRE') || clean.includes('LIT')) return 'L';
     if (clean.includes('GM') || clean.includes('GRAM') || clean === 'G') return 'GM';
     if (clean.includes('ML')) return 'ML';
-    if (clean.includes('PACKET') || clean.includes('PKT') || clean.includes('PACK')) return 'PACKET';
-    if (clean.includes('BAG')) return 'BAG';
-    if (clean.includes('BOTTLE') || clean.includes('BTL')) return 'BOTTLE';
-    if (clean.includes('BOX')) return 'BOX';
-    if (clean.includes('PIECE') || clean.includes('PCS') || clean === 'PC') return 'PIECE';
+    if (clean.includes('UNIT') || clean.includes('PCS') || clean.includes('PIECE') || clean === 'PC') return 'UNIT';
 
     return UOM_UNITS.includes(clean) ? clean : 'KG';
   }
@@ -59,9 +55,7 @@ class Product {
     sku = null,
     molecule = null,
     segment = null,
-    per = 1.0,
     uom,
-    qty_per_case = 1,
     super_cash_net_price = 0.0,
     credit_net_price = 0.0,
     status = 'ACTIVE',
@@ -75,9 +69,9 @@ class Product {
 
     const query = `
       INSERT INTO products (
-        product_name, segment_id, sku, molecule, segment, per, uom, 
-        qty_per_case, super_cash_net_price, credit_net_price, status
-      ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+        product_name, segment_id, sku, molecule, segment, uom, 
+        super_cash_net_price, credit_net_price, status
+      ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)
     `;
 
     const [result] = await pool.execute(query, [
@@ -86,9 +80,7 @@ class Product {
       sku && String(sku).trim() ? String(sku).trim() : null,
       molecule ? molecule.trim() : null,
       this.normalizeSegment(resolvedSegmentName),
-      parseFloat(per) || 1.0,
       resolvedUnitId,
-      parseInt(qty_per_case, 10) || 1,
       parseFloat(super_cash_net_price) || 0.0,
       parseFloat(credit_net_price) || 0.0,
       status || 'ACTIVE',
@@ -159,9 +151,7 @@ class Product {
       const sku = this.extractRowField(row, ['sku', 'sku_code', 'item_code', 'code', 'barcode']);
       const molecule = this.extractRowField(row, ['molecule', 'chemical', 'composition', 'formulation']);
       const segment = this.extractRowField(row, ['segment', 'category', 'type', 'segment_id']);
-      const per = this.extractRowField(row, ['per', 'unit_qty', 'pack_size']);
       const uom = this.extractRowField(row, ['uom', 'unit', 'measurement']);
-      const qtyPerCase = this.extractRowField(row, ['qty_per_case', 'qty', 'case_qty', 'case', 'quantity']);
       const superCashPrice = this.extractRowField(row, ['super_cash_net_price', 'super_cash', 'supercash', 'cash_price', 'price']);
       const creditPrice = this.extractRowField(row, ['credit_net_price', 'credit', 'credit_price']);
       const status = this.extractRowField(row, ['status', 'state']) || 'ACTIVE';
@@ -200,9 +190,7 @@ class Product {
         segmentName: this.normalizeSegment(resolvedSegmentName),
         sku: sku && String(sku).trim() ? String(sku).trim() : null,
         molecule: molecule ? String(molecule).trim() : null,
-        per: parseFloat(per) || 1.0,
         uom: resolvedUnitId,
-        qtyPerCase: parseInt(qtyPerCase, 10) || 1,
         superCashPrice: parseFloat(superCashPrice) || 0.0,
         creditPrice: parseFloat(creditPrice) || 0.0,
         status: String(status).toUpperCase() === 'INACTIVE' ? 'INACTIVE' : 'ACTIVE',
@@ -221,9 +209,9 @@ class Product {
 
       const insertQuery = `
         INSERT INTO products (
-          product_name, segment_id, sku, molecule, segment, per, uom,
-          qty_per_case, super_cash_net_price, credit_net_price, status
-        ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+          product_name, segment_id, sku, molecule, segment, uom,
+          super_cash_net_price, credit_net_price, status
+        ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)
       `;
 
       for (const pRow of processedRows) {
@@ -234,9 +222,7 @@ class Product {
             pRow.sku,
             pRow.molecule,
             pRow.segmentName,
-            pRow.per,
             pRow.uom,
-            pRow.qtyPerCase,
             pRow.superCashPrice,
             pRow.creditPrice,
             pRow.status,
@@ -364,9 +350,7 @@ class Product {
       sku: data.sku !== undefined ? (data.sku && String(data.sku).trim() ? String(data.sku).trim() : null) : existing.sku,
       molecule: data.molecule !== undefined ? (data.molecule ? data.molecule.trim() : null) : existing.molecule,
       segment: this.normalizeSegment(resolvedSegmentName),
-      per: data.per !== undefined ? parseFloat(data.per) : existing.per,
       uom: resolvedUnitId,
-      qty_per_case: data.qty_per_case !== undefined ? parseInt(data.qty_per_case, 10) : existing.qty_per_case,
       super_cash_net_price: data.super_cash_net_price !== undefined ? parseFloat(data.super_cash_net_price) : existing.super_cash_net_price,
       credit_net_price: data.credit_net_price !== undefined ? parseFloat(data.credit_net_price) : existing.credit_net_price,
       status: data.status !== undefined ? data.status.toUpperCase() : existing.status,
@@ -374,8 +358,8 @@ class Product {
 
     const query = `
       UPDATE products SET
-        product_name = ?, segment_id = ?, sku = ?, molecule = ?, segment = ?, per = ?, uom = ?,
-        qty_per_case = ?, super_cash_net_price = ?, credit_net_price = ?, status = ?
+        product_name = ?, segment_id = ?, sku = ?, molecule = ?, segment = ?, uom = ?,
+        super_cash_net_price = ?, credit_net_price = ?, status = ?
       WHERE id = ?
     `;
 
@@ -385,9 +369,7 @@ class Product {
       updatedData.sku,
       updatedData.molecule,
       updatedData.segment,
-      updatedData.per,
       updatedData.uom,
-      updatedData.qty_per_case,
       updatedData.super_cash_net_price,
       updatedData.credit_net_price,
       updatedData.status,
@@ -426,7 +408,7 @@ class Product {
 
     const whereClause = `WHERE ${conditions.join(' AND ')}`;
     const query = `
-      SELECT p.id, p.product_name, p.sku, p.molecule, p.uom AS uom_id, u.name AS uom, u.name AS uom_name, p.per, p.qty_per_case, p.super_cash_net_price, p.credit_net_price, ps.name AS segment_name
+      SELECT p.id, p.product_name, p.sku, p.molecule, p.uom AS uom_id, u.name AS uom, u.name AS uom_name, p.super_cash_net_price, p.credit_net_price, ps.name AS segment_name
       FROM products p
       LEFT JOIN product_segments ps ON p.segment_id = ps.id
       LEFT JOIN units u ON p.uom = u.id

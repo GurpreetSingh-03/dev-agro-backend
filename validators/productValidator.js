@@ -13,14 +13,12 @@ const createProductSchema = {
       'string.max': 'SKU code cannot exceed 100 characters.',
     }),
     molecule: Joi.string().trim().allow('', null).optional(),
-    per: Joi.number().positive().default(1.0),
     uom: Joi.alternatives()
       .try(Joi.number().integer().positive(), Joi.string().trim())
       .required()
       .messages({
         'any.required': 'Unit of Measurement (uom) is required.',
       }),
-    qty_per_case: Joi.number().integer().min(1).default(1),
     super_cash_net_price: Joi.number().min(0).required().messages({
       'any.required': 'Super Cash Net Price is required.',
     }),
@@ -47,9 +45,7 @@ const updateProductSchema = {
     segment: Joi.string().trim().allow('', null).optional(),
     sku: Joi.string().trim().max(100).allow('', null).optional(),
     molecule: Joi.string().trim().allow('', null),
-    per: Joi.number().positive(),
     uom: Joi.alternatives().try(Joi.number().integer().positive(), Joi.string().trim()),
-    qty_per_case: Joi.number().integer().min(1),
     super_cash_net_price: Joi.number().min(0),
     credit_net_price: Joi.number().min(0),
     status: Joi.string().valid(STATUS.ACTIVE, STATUS.INACTIVE),

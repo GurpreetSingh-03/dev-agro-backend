@@ -156,16 +156,14 @@ class CustomerOrder {
   }
 
   /**
-   * Validate available inventory and deduct stock for delivered order items
+   * Validate available inventory (supplier-specific or FIFO) and deduct stock for delivered order items
    */
   static async processStockIssue(connection, { orderId, items, createdBy, notes }) {
-    const qtyByProduct = new Map();
     for (const item of items) {
-      const pid = Number(item.product_id);
-      qtyByProduct.set(pid, (qtyByProduct.get(pid) || 0) + parseFloat(item.quantity));
-    }
+      const productId = Number(item.product_id);
+      const neededQty = parseFloat(item.quantity);
+      const targetSupplierId = item.supplier_id ? Number(item.supplier_id) : null;
 
-    for (const [productId, neededQty] of qtyByProduct.entries()) {
       const [prodRows] = await connection.execute(
         `SELECT id, product_name FROM products WHERE id = ? LIMIT 1`,
         [productId]
@@ -173,45 +171,194 @@ class CustomerOrder {
       if (prodRows.length === 0) {
         throw ApiError.badRequest(`Product with ID ${productId} does not exist.`);
       }
+      const productName = prodRows[0].product_name;
 
       const [invRows] = await connection.execute(
         `SELECT quantity FROM inventory WHERE product_id = ? FOR UPDATE`,
         [productId]
       );
-      const availableQty = invRows.length > 0 ? parseFloat(invRows[0].quantity) : 0;
+      const availableTotalQty = invRows.length > 0 ? parseFloat(invRows[0].quantity) : 0;
 
-      if (availableQty < neededQty) {
-        throw ApiError.badRequest(
-          `Insufficient stock for '${prodRows[0].product_name}'. Available: ${availableQty}, Requested: ${neededQty}.`
+      if (targetSupplierId) {
+        const [supRows] = await connection.execute(
+          `SELECT id, name FROM suppliers WHERE id = ? LIMIT 1`,
+          [targetSupplierId]
+        );
+        if (supRows.length === 0) {
+          throw ApiError.badRequest(`Supplier with ID ${targetSupplierId} does not exist.`);
+        }
+        const supplierName = supRows[0].name;
+
+        const [batches] = await connection.execute(
+          `SELECT id, supplier_id, remaining_quantity
+           FROM inventory_batches
+           WHERE product_id = ? AND supplier_id = ? AND remaining_quantity > 0
+           ORDER BY received_at ASC, id ASC
+           FOR UPDATE`,
+          [productId, targetSupplierId]
+        );
+
+        const supplierAvail = batches.reduce((acc, b) => acc + parseFloat(b.remaining_quantity), 0);
+        if (supplierAvail + 1e-6 < neededQty) {
+          throw ApiError.badRequest(
+            `Insufficient stock for '${productName}' from supplier '${supplierName}'. Available: ${Number(supplierAvail.toFixed(3))}, Requested: ${neededQty}.`
+          );
+        }
+
+        let rem = neededQty;
+        for (const batch of batches) {
+          if (rem <= 0) break;
+          const bAvail = parseFloat(batch.remaining_quantity);
+          const take = Math.round(Math.min(bAvail, rem) * 1000) / 1000;
+          if (take <= 0) continue;
+
+          await connection.execute(
+            `UPDATE inventory_batches SET remaining_quantity = remaining_quantity - ? WHERE id = ?`,
+            [take, batch.id]
+          );
+          await connection.execute(
+            `INSERT INTO inventory_movements (
+              product_id, supplier_id, batch_id, movement_type, quantity, reference_type, reference_id, notes, created_by
+            ) VALUES (?, ?, ?, 'CUSTOMER_ISSUE', ?, 'CUSTOMER_ORDER', ?, ?, ?)`,
+            [
+              productId,
+              targetSupplierId,
+              batch.id,
+              take,
+              orderId,
+              notes ? `Customer Order Issue (${supplierName}): ${notes}` : `Customer Order Issue (${supplierName}) for Order #${orderId}`,
+              createdBy || null,
+            ]
+          );
+          rem = Math.round((rem - take) * 1000) / 1000;
+        }
+
+        await connection.execute(
+          `UPDATE inventory SET quantity = GREATEST(0, quantity - ?) WHERE product_id = ?`,
+          [neededQty, productId]
+        );
+      } else {
+        // FIFO across all available batches
+        if (availableTotalQty + 1e-6 < neededQty) {
+          throw ApiError.badRequest(
+            `Insufficient stock for '${productName}'. Available: ${availableTotalQty}, Requested: ${neededQty}.`
+          );
+        }
+
+        const [batches] = await connection.execute(
+          `SELECT id, supplier_id, remaining_quantity
+           FROM inventory_batches
+           WHERE product_id = ? AND remaining_quantity > 0
+           ORDER BY received_at ASC, id ASC
+           FOR UPDATE`,
+          [productId]
+        );
+
+        let rem = neededQty;
+        for (const batch of batches) {
+          if (rem <= 0) break;
+          const bAvail = parseFloat(batch.remaining_quantity);
+          const take = Math.round(Math.min(bAvail, rem) * 1000) / 1000;
+          if (take <= 0) continue;
+
+          await connection.execute(
+            `UPDATE inventory_batches SET remaining_quantity = remaining_quantity - ? WHERE id = ?`,
+            [take, batch.id]
+          );
+          await connection.execute(
+            `INSERT INTO inventory_movements (
+              product_id, supplier_id, batch_id, movement_type, quantity, reference_type, reference_id, notes, created_by
+            ) VALUES (?, ?, ?, 'CUSTOMER_ISSUE', ?, 'CUSTOMER_ORDER', ?, ?, ?)`,
+            [
+              productId,
+              batch.supplier_id || null,
+              batch.id,
+              take,
+              orderId,
+              notes ? `Customer Order Issue (FIFO): ${notes}` : `Customer Order Issue (FIFO) for Order #${orderId}`,
+              createdBy || null,
+            ]
+          );
+          rem = Math.round((rem - take) * 1000) / 1000;
+        }
+
+        if (rem > 0) {
+          await connection.execute(
+            `INSERT INTO inventory_movements (
+              product_id, supplier_id, batch_id, movement_type, quantity, reference_type, reference_id, notes, created_by
+            ) VALUES (?, NULL, NULL, 'CUSTOMER_ISSUE', ?, 'CUSTOMER_ORDER', ?, ?, ?)`,
+            [
+              productId,
+              rem,
+              orderId,
+              notes ? `Customer Order Issue (FIFO): ${notes}` : `Customer Order Issue (FIFO) for Order #${orderId}`,
+              createdBy || null,
+            ]
+          );
+        }
+
+        await connection.execute(
+          `UPDATE inventory SET quantity = GREATEST(0, quantity - ?) WHERE product_id = ?`,
+          [neededQty, productId]
         );
       }
-
-      await connection.execute(
-        `UPDATE inventory SET quantity = quantity - ? WHERE product_id = ?`,
-        [neededQty, productId]
-      );
-    }
-
-    for (const item of items) {
-      await connection.execute(
-        `INSERT INTO inventory_movements (
-          product_id, movement_type, quantity, reference_type, reference_id, notes, created_by
-        ) VALUES (?, 'CUSTOMER_ISSUE', ?, 'CUSTOMER_ORDER', ?, ?, ?)`,
-        [
-          item.product_id,
-          parseFloat(item.quantity),
-          orderId,
-          notes ? `Customer Order Issue: ${notes}` : `Customer Order Issue for Order #${orderId}`,
-          createdBy || null,
-        ]
-      );
     }
   }
 
   /**
-   * Restore inventory when a previously DELIVERED order is cancelled
+   * Restore inventory (and exact supplier batches) when a previously DELIVERED order is cancelled
    */
   static async processStockRestore(connection, { orderId, items, createdBy, notes }) {
+    const [issueMovements] = await connection.execute(
+      `SELECT product_id, supplier_id, batch_id, quantity
+       FROM inventory_movements
+       WHERE reference_type = 'CUSTOMER_ORDER' AND reference_id = ? AND movement_type = 'CUSTOMER_ISSUE'
+       ORDER BY id ASC`,
+      [orderId]
+    );
+
+    if (issueMovements.length > 0) {
+      for (const mov of issueMovements) {
+        const qty = parseFloat(mov.quantity);
+        await connection.execute(
+          `INSERT IGNORE INTO inventory (product_id, quantity) VALUES (?, 0.000)`,
+          [mov.product_id]
+        );
+        await connection.execute(
+          `UPDATE inventory SET quantity = quantity + ? WHERE product_id = ?`,
+          [qty, mov.product_id]
+        );
+        if (mov.batch_id) {
+          await connection.execute(
+            `UPDATE inventory_batches SET remaining_quantity = remaining_quantity + ? WHERE id = ?`,
+            [qty, mov.batch_id]
+          );
+        } else {
+          await connection.execute(
+            `INSERT INTO inventory_batches (product_id, supplier_id, purchase_id, initial_quantity, remaining_quantity, received_at)
+             VALUES (?, ?, NULL, ?, ?, NOW())`,
+            [mov.product_id, mov.supplier_id || null, qty, qty]
+          );
+        }
+        await connection.execute(
+          `INSERT INTO inventory_movements (
+            product_id, supplier_id, batch_id, movement_type, quantity, reference_type, reference_id, notes, created_by
+          ) VALUES (?, ?, ?, 'CUSTOMER_RETURN', ?, 'CUSTOMER_ORDER', ?, ?, ?)`,
+          [
+            mov.product_id,
+            mov.supplier_id || null,
+            mov.batch_id || null,
+            qty,
+            orderId,
+            notes ? `Order Cancelled: ${notes}` : `Stock restored on cancellation of Order #${orderId}`,
+            createdBy || null,
+          ]
+        );
+      }
+      return;
+    }
+
+    // Legacy fallback if no CUSTOMER_ISSUE movement records exist
     for (const item of items) {
       const qty = parseFloat(item.quantity);
       await connection.execute(
@@ -224,10 +371,11 @@ class CustomerOrder {
       );
       await connection.execute(
         `INSERT INTO inventory_movements (
-          product_id, movement_type, quantity, reference_type, reference_id, notes, created_by
-        ) VALUES (?, 'CUSTOMER_RETURN', ?, 'CUSTOMER_ORDER', ?, ?, ?)`,
+          product_id, supplier_id, batch_id, movement_type, quantity, reference_type, reference_id, notes, created_by
+        ) VALUES (?, ?, NULL, 'CUSTOMER_RETURN', ?, 'CUSTOMER_ORDER', ?, ?, ?)`,
         [
           item.product_id,
+          item.supplier_id || null,
           qty,
           orderId,
           notes ? `Order Cancelled: ${notes}` : `Stock restored on cancellation of Order #${orderId}`,
@@ -244,6 +392,7 @@ class CustomerOrder {
     const query = `
       SELECT co.*,
              c.name AS customer_name,
+             c.father_name AS customer_father_name,
              c.phone AS customer_phone,
              c.address AS customer_address,
              u.name AS created_by_name
@@ -263,15 +412,29 @@ class CustomerOrder {
     ).toFixed(2);
 
     const [items] = await pool.execute(
-      `SELECT coi.*, pr.product_name, pr.sku, pr.uom, un.name AS uom_name, pr.per
+      `SELECT coi.*, pr.product_name, pr.sku, pr.uom, un.name AS uom_name, sup.name AS supplier_name
        FROM customer_order_items coi
        JOIN products pr ON coi.product_id = pr.id
        LEFT JOIN units un ON pr.uom = un.id
+       LEFT JOIN suppliers sup ON coi.supplier_id = sup.id
        WHERE coi.order_id = ?
        ORDER BY coi.id ASC`,
       [id]
     );
     order.items = items;
+
+    const [allocations] = await pool.execute(
+      `SELECT im.id, im.product_id, pr.product_name, im.supplier_id,
+              COALESCE(s.name, 'Unassigned / Opening Stock') AS supplier_name,
+              im.batch_id, im.quantity, im.created_at
+       FROM inventory_movements im
+       JOIN products pr ON im.product_id = pr.id
+       LEFT JOIN suppliers s ON im.supplier_id = s.id
+       WHERE im.reference_type = 'CUSTOMER_ORDER' AND im.reference_id = ? AND im.movement_type = 'CUSTOMER_ISSUE'
+       ORDER BY im.id ASC`,
+      [id]
+    );
+    order.stock_allocations = allocations;
 
     const [payments] = await pool.execute(
       `SELECT cp.*, u.name AS received_by_name
@@ -292,6 +455,7 @@ class CustomerOrder {
    */
   static async createOrder({
     customer_id,
+    supplier_id = null,
     order_date = null,
     pricing_type = 'CREDIT',
     status = 'DELIVERED',
@@ -351,6 +515,7 @@ class CustomerOrder {
         calculatedTotal = roundMoney(calculatedTotal + qty * unitPrice);
         resolvedItems.push({
           product_id: item.product_id,
+          supplier_id: item.supplier_id || supplier_id || null,
           quantity: qty,
           unit_price: unitPrice,
           gst_percentage: gstPercentage,
@@ -383,9 +548,9 @@ class CustomerOrder {
       for (const rItem of resolvedItems) {
         await connection.execute(
           `INSERT INTO customer_order_items (
-            order_id, product_id, quantity, unit_price, gst_percentage
-          ) VALUES (?, ?, ?, ?, ?)`,
-          [orderId, rItem.product_id, rItem.quantity, rItem.unit_price, rItem.gst_percentage]
+            order_id, product_id, supplier_id, quantity, unit_price, gst_percentage
+          ) VALUES (?, ?, ?, ?, ?, ?)`,
+          [orderId, rItem.product_id, rItem.supplier_id || null, rItem.quantity, rItem.unit_price, rItem.gst_percentage]
         );
       }
 
@@ -478,8 +643,8 @@ class CustomerOrder {
 
     if (search && String(search).trim() !== '') {
       const term = `%${String(search).trim()}%`;
-      conditions.push(`(co.order_number LIKE ? OR c.name LIKE ? OR c.phone LIKE ? OR co.notes LIKE ?)`);
-      params.push(term, term, term, term);
+      conditions.push(`(co.order_number LIKE ? OR c.name LIKE ? OR c.father_name LIKE ? OR c.phone LIKE ? OR co.notes LIKE ?)`);
+      params.push(term, term, term, term, term);
     }
 
     if (customer_id && !isNaN(customer_id)) {
@@ -520,6 +685,7 @@ class CustomerOrder {
       SELECT co.*,
              GREATEST(0, co.total_amount - co.paid_amount) AS due_amount,
              c.name AS customer_name,
+             c.father_name AS customer_father_name,
              c.phone AS customer_phone,
              u.name AS created_by_name,
              (SELECT COUNT(*) FROM customer_order_items coi WHERE coi.order_id = co.id) AS total_items
@@ -653,10 +819,11 @@ class CustomerOrder {
     const orderIds = orders.map((o) => o.id);
     const placeholders = orderIds.map(() => '?').join(',');
     const [itemRows] = await pool.execute(
-      `SELECT coi.*, pr.product_name, pr.sku, pr.uom, un.name AS uom_name, pr.per
+      `SELECT coi.*, pr.product_name, pr.sku, pr.uom, un.name AS uom_name, sup.name AS supplier_name
        FROM customer_order_items coi
        JOIN products pr ON coi.product_id = pr.id
        LEFT JOIN units un ON pr.uom = un.id
+       LEFT JOIN suppliers sup ON coi.supplier_id = sup.id
        WHERE coi.order_id IN (${placeholders})
        ORDER BY coi.id ASC`,
       orderIds
@@ -1170,7 +1337,7 @@ class CustomerOrder {
     const { getPaginationParams, formatPaginationMeta } = require('../helpers/paginationHelper');
 
     const [custRows] = await pool.execute(
-      `SELECT id, name, phone, address, status FROM customers WHERE id = ? LIMIT 1`,
+      `SELECT id, name, father_name, phone, address, status FROM customers WHERE id = ? LIMIT 1`,
       [customerId]
     );
     if (custRows.length === 0) return null;
@@ -1562,6 +1729,7 @@ class CustomerOrder {
       SELECT
         c.id AS customer_id,
         c.name,
+        c.father_name,
         c.phone,
         c.address,
         c.status,

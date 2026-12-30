@@ -42,11 +42,6 @@ const APP_CONSTANTS = {
     'GM',
     'ML',
     'UNIT',
-    'PACKET',
-    'BAG',
-    'BOTTLE',
-    'BOX',
-    'PIECE',
   ],
   PAGINATION: {
     DEFAULT_PAGE: 1,

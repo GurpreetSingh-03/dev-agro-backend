@@ -39,7 +39,7 @@ class Purchase {
 
     // Fetch items with product details
     const itemsQuery = `
-      SELECT pi.*, pr.product_name, pr.sku, pr.uom, pr.per
+      SELECT pi.*, pr.product_name, pr.sku, pr.uom
       FROM purchase_items pi
       JOIN products pr ON pi.product_id = pr.id
       WHERE pi.purchase_id = ?
@@ -55,7 +55,9 @@ class Purchase {
   /**
    * Internal helper: process inventory delivery & stock movements when a purchase is DELIVERED
    */
-  static async processInventoryDelivery(connection, { purchaseId, items, createdBy, notes }) {
+  static async processInventoryDelivery(connection, { purchaseId, supplierId = null, purchaseDate = null, items, createdBy, notes }) {
+    const receivedAt = purchaseDate ? new Date(purchaseDate) : new Date();
+
     for (const item of items) {
       const { product_id, quantity } = item;
 
@@ -65,13 +67,23 @@ class Purchase {
         [product_id]
       );
 
-      // 2. Log stock movement in inventory_movements table
+      // 2. Create supplier-wise FIFO batch lot
+      const [batchRes] = await connection.execute(
+        `INSERT INTO inventory_batches (
+          product_id, supplier_id, purchase_id, initial_quantity, remaining_quantity, received_at
+        ) VALUES (?, ?, ?, ?, ?, ?)`,
+        [product_id, supplierId || null, purchaseId, quantity, quantity, receivedAt]
+      );
+
+      // 3. Log stock movement in inventory_movements table
       await connection.execute(
         `INSERT INTO inventory_movements (
-          product_id, movement_type, quantity, reference_type, reference_id, notes, created_by
-        ) VALUES (?, 'PURCHASE', ?, 'PURCHASE', ?, ?, ?)`,
+          product_id, supplier_id, batch_id, movement_type, quantity, reference_type, reference_id, notes, created_by
+        ) VALUES (?, ?, ?, 'PURCHASE', ?, 'PURCHASE', ?, ?, ?)`,
         [
           product_id,
+          supplierId || null,
+          batchRes.insertId,
           quantity,
           purchaseId,
           notes ? `Purchase Delivery: ${notes}` : `Purchase Delivery for PO #${purchaseId}`,
@@ -79,7 +91,7 @@ class Purchase {
         ]
       );
 
-      // 3. Increment stock quantity in inventory table
+      // 4. Increment stock quantity in inventory table
       await connection.execute(
         `UPDATE inventory SET quantity = quantity + ? WHERE product_id = ?`,
         [quantity, product_id]
@@ -189,6 +201,8 @@ class Purchase {
       if (status === 'DELIVERED') {
         await this.processInventoryDelivery(connection, {
           purchaseId,
+          supplierId: supplier_id || null,
+          purchaseDate: pDate,
           items,
           createdBy: created_by,
           notes,
@@ -309,6 +323,8 @@ class Purchase {
       // 2. Process stock movements and inventory increment for all items
       await this.processInventoryDelivery(connection, {
         purchaseId: id,
+        supplierId: purchase.supplier_id || null,
+        purchaseDate: purchase.purchase_date || new Date(),
         items: purchase.items,
         createdBy: userId || purchase.created_by,
         notes: purchase.notes,

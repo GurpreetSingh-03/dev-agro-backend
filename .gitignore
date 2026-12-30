@@ -12,3 +12,5 @@ dist/
 build/
 .next/
 out/
+*.md
+*.MD
